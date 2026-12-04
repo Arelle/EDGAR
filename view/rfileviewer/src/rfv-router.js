@@ -84,6 +84,7 @@ export function buildRfvRouter({
     log_debug = () => {},
     runQuery = null,
     awsConfig = null,
+    getObjectText = null,
 }) {
 
     if (!express || typeof express.Router !== 'function' || typeof express.static !== 'function') {
@@ -145,7 +146,25 @@ export function buildRfvRouter({
 
             // Load + parse filing summary
             log_debug(`RFV Filing Summary path ${filingSummaryPath}`);
-            const parsedFilingSummary = await parseFilingSummary(filingSummaryPath, log_debug);
+
+            const isS3 = aliasPath.startsWith('https://s3.amazonaws.com/');
+            const s3Bucket = awsConfig?.buckets?.['archives.sec.gov'] ?? 'archives.sec.gov';
+            // Read a filing file via the host-provided S3 reader, else over HTTP
+            const readFilingFile = async (name) => {
+                if (isS3 && getObjectText)
+                    return getObjectText(s3Bucket, `edgar/data/${cik}/${accessionNumber}/${name}`);
+                const resp = await fetch(`${aliasPath}/${name}`);
+                if (!resp.ok) throw new Error(`HTTP ${resp.status} fetching ${aliasPath}/${name}`);
+                return resp.text();
+            };
+
+            let parsedFilingSummary;
+            try {
+                parsedFilingSummary = await parseFilingSummary(await readFilingFile('FilingSummary.xml'), log_debug);
+            } catch (e) {
+                console.error(`RFV could not read ${filingSummaryPath}`, e);
+                parsedFilingSummary = {};
+            }
             log_debug(`RFV Filing Summary parsed successfully`);
             const fsParsed = mapReports(parsedFilingSummary, log_debug);
 
@@ -179,8 +198,12 @@ export function buildRfvRouter({
                     const xsltFullPath = `${includeDir}/InstanceReport.xslt`;
 
                     try {
+                        let xmlContent = null;
+                        if (isS3)
+                            xmlContent = await readFilingFile(fileName);
                         const htmlString = await transformXmlToHtml({
                             xmlFullPath,
+                            xmlContent,
                             baseDir,
                             xsltFullPath
                         });

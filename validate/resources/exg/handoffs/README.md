@@ -55,7 +55,7 @@ fingerprint, and a registry of numeric IDs that are never reused.
 
 ## Message codes
 
-- The `messageCodes` parameter lists guides in priority order. The default is `EFM`.
+- The `messageCodes` parameter lists guides in priority order. The default is `EXG` (`EFM` before release 26.4).
   - `EFM`: a check keeps its EFM code where it has one.
   - `EXG`: a check takes its EXG code where it has an EXG reference, and falls back to EFM otherwise.
   - Listing two guides (`EXG EFM`) also gives every message `efmCode` and `exgCode` arguments, for comparing runs.
@@ -144,7 +144,9 @@ from a check whose EFM code has no name (`EFM.6.05.04`), is named by `severityRe
 from its `edgarCode` less its `cp-0504-` style prefix, if any, and Arelle's own messages from the `edgarCode` of their
 `arelleMessagesText.xml` entry (`MessageText.namingEdgarCode`): `EXG.8.05` with `cp-0504-No-Scenario` is recorded as
 `EXG.8.05.NoScenario` and shows as `[EXG.8.05:NoScenario]`, so that a code tells apart the checks of a section. A
-message logged while the instance loads, before the guides are known, keeps its name for `recodeLoadTimeErrors`.
+message logged while the instance loads, before a testcase variation's guides are known (its parameters reach only
+validation), is logged under the default guides; `severityReleveler` keeps its EFM code and name, and
+`recodeLoadTimeErrors` recodes the code recorded for it under the variation's guides, EXG to EFM or EFM to EXG.
 The colon is the log only (the `[code]` the log format shows and the log entry's `code` attribute, which EDGAR reads):
 the code recorded in `modelXbrl.errors` (testcase results), the code filters, the numeric ID and the plugin's own
 checks see the code as recorded, `EXG.3.01.05.DocumentTypeValue`. An EFM code that is a section only shows its

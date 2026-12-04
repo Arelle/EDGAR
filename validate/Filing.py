@@ -3786,8 +3786,9 @@ def validateFiling(val, modelXbrl, isEFM=False, isGFM=False):
     # DQC.US rules
     if dqcRules:
         try:
-            # the DocumentType value check failed, whichever guide codes it (EFM.6.05.20, EXG.3.01.05)
-            if any(isinstance(e, str) and e.endswith(".documentTypeValue") for e in modelXbrl.errors):
+            # the DocumentType value check failed, whichever guide codes it: EFM.6.05.20.documentTypeValue,
+            # EXG.3.01.05.DocumentTypeValue (EXG names are PascalCase, so compared without case)
+            if any(isinstance(e, str) and e.lower().endswith(".documenttypevalue") for e in modelXbrl.errors):
                 dqcRules = {} # block dqc due to invalid docType
             elif xuleValidate(val): # true if there was a Xule validation
                 dqcRules = {} # block built-in rules

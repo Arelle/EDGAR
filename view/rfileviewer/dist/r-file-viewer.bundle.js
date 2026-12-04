@@ -2722,8 +2722,8 @@ function renderAccordionMenu({
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 var execFileAsync = promisify(execFile);
-async function transformXmlToHtml({ xmlFullPath, baseDir, xsltFullPath }) {
-  const { stdout } = await execFileAsync("xsltproc", [
+async function transformXmlToHtml({ xmlFullPath, xmlContent = null, baseDir, xsltFullPath }) {
+  const args = [
     "--stringparam",
     "source",
     baseDir.endsWith("/") ? baseDir : baseDir + "/",
@@ -2731,9 +2731,19 @@ async function transformXmlToHtml({ xmlFullPath, baseDir, xsltFullPath }) {
     "asPage",
     "true",
     xsltFullPath,
-    xmlFullPath
-  ]);
-  return stdout;
+    xmlContent !== null ? "-" : xmlFullPath
+  ];
+  return new Promise((resolve, reject) => {
+    const child = execFile("xsltproc", args, (err, stdout, stderr) => {
+      if (err) {
+        err.stderr = stderr;
+        return reject(err);
+      }
+      resolve(stdout);
+    });
+    if (xmlContent !== null)
+      child.stdin.end(xmlContent);
+  });
 }
 
 // src/const.js
@@ -5113,7 +5123,8 @@ function buildRfvRouter({
   log_debug = () => {
   },
   runQuery = null,
-  awsConfig = null
+  awsConfig = null,
+  getObjectText = null
 }) {
   if (!express || typeof express.Router !== "function" || typeof express.static !== "function") {
     throw new Error('buildRfvRouter: "express" must be the Express module (import express from "express"), NOT an app instance.');
@@ -5153,7 +5164,23 @@ function buildRfvRouter({
       const baseDir = toRootRelative(aliasPath);
       const filingSummaryPath = `${aliasPath}/FilingSummary.xml`;
       log_debug(`RFV Filing Summary path ${filingSummaryPath}`);
-      const parsedFilingSummary = await parseFilingSummary(filingSummaryPath, log_debug);
+      const isS3 = aliasPath.startsWith("https://s3.amazonaws.com/");
+      const s3Bucket = awsConfig?.buckets?.["archives.sec.gov"] ?? "archives.sec.gov";
+      const readFilingFile = async (name) => {
+        if (isS3 && getObjectText)
+          return getObjectText(s3Bucket, `edgar/data/${cik}/${accessionNumber}/${name}`);
+        const resp = await fetch(`${aliasPath}/${name}`);
+        if (!resp.ok)
+          throw new Error(`HTTP ${resp.status} fetching ${aliasPath}/${name}`);
+        return resp.text();
+      };
+      let parsedFilingSummary;
+      try {
+        parsedFilingSummary = await parseFilingSummary(await readFilingFile("FilingSummary.xml"), log_debug);
+      } catch (e) {
+        console.error(`RFV could not read ${filingSummaryPath}`, e);
+        parsedFilingSummary = {};
+      }
       log_debug(`RFV Filing Summary parsed successfully`);
       const fsParsed = mapReports(parsedFilingSummary, log_debug);
       if (Array.isArray(fsParsed.log) && fsParsed.log.length > 0)
@@ -5171,8 +5198,12 @@ function buildRfvRouter({
           const xmlFullPath = `${serverRoot}${baseDir}/${fileName}`;
           const xsltFullPath = `${includeDir}/InstanceReport.xslt`;
           try {
+            let xmlContent = null;
+            if (isS3)
+              xmlContent = await readFilingFile(fileName);
             const htmlString = await transformXmlToHtml({
               xmlFullPath,
+              xmlContent,
               baseDir,
               xsltFullPath
             });

@@ -30,15 +30,25 @@ const execFileAsync = promisify(execFile);
 /**
  * Transform one XML report to HTML string using InstanceReport.xslt.
  * Preserves legacy semantics: params { source, asPage="true" }.
+ * If xmlContent is given it is piped to xsltproc via stdin instead of reading xmlFullPath.
  */
-export async function transformXmlToHtml({ xmlFullPath, baseDir, xsltFullPath }) {
-  const { stdout } = await execFileAsync('xsltproc', [
+export async function transformXmlToHtml({ xmlFullPath, xmlContent = null, baseDir, xsltFullPath }) {
+  const args = [
     '--stringparam', 'source', baseDir.endsWith('/') ? baseDir : baseDir + '/',
     '--stringparam', 'asPage', 'true',
     xsltFullPath,
-    xmlFullPath
-  ]);
-  return stdout;
+    xmlContent !== null ? '-' : xmlFullPath
+  ];
+  return new Promise((resolve, reject) => {
+    const child = execFile('xsltproc', args, (err, stdout, stderr) => {
+      if (err) {
+        err.stderr = stderr;
+        return reject(err);
+      }
+      resolve(stdout);
+    });
+    if (xmlContent !== null) child.stdin.end(xmlContent);
+  });
 }
 
 /* Approach using libxslt (which needs to be compiled from source for nodejs v22)

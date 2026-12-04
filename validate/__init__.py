@@ -40,7 +40,7 @@ Input file parameters may be in JSON (without newlines for pretty printing as be
    "rptSeriesClassInfo.classIds": ["C000000123", ...] # list of EDGAR classId values
    "newClass2.classIds": [] # //classId xpath result on submission headers
    "saveCoverFacts": test environment file into which to save JSON output
-    "messageCodes": ["EXG", "EFM"], # guides whose references form message codes, in priority order; default "EFM".
+    "messageCodes": ["EXG", "EFM"], # guides whose references form message codes, in priority order; default "EXG".
                                     # "EXG" codes a message by its EDGAR XBRL Guide reference where it has one; "EFM"
                                     # requests the legacy EDGAR Filer Manual codes.  Listing both also gives each message
                                     # efmCode and exgCode arguments, for comparing runs coded differently.  A list in
@@ -181,7 +181,7 @@ from .XuleInterface import (menuTools as xuleMenuTools, validateMenuTools as xul
                             cmdOptions as xuleCmdOptions, init as xuleInit, close as xuleClose,
                             blockXuleValidateFinally, xule_error_code_pattern)
 import regex as re
-from collections import defaultdict
+from collections import defaultdict, deque
 
 
 def dislosureSystemTypes(disclosureSystem, *args, **kwargs):
@@ -379,8 +379,9 @@ def validateXbrlStart(val, parameters=None, *args, **kwargs):
 def loadTimeMessageCodeGuides(modelXbrl):
     """The messageCodes guides for messages logged before validateXbrlStart sets them, while the instance loads (Arelle's
     own file and DTS checks): from the entry point being loaded (EDGAR passes parameters there), else the formula
-    parameters (command line --parameters, as messageCodes or within ELOparams); ("EFM",) when neither has them.  A
-    testcase variation's parameters reach only validation; recodeLoadTimeErrors codes those messages' errors then."""
+    parameters (command line --parameters, as messageCodes or within ELOparams); the default guide (EXG) when neither
+    has them.  A testcase variation's parameters reach only validation; recodeLoadTimeErrors recodes those messages'
+    errors then."""
     if not hasattr(modelXbrl, "efmLoadTimeMessageCodeGuides"):
         value = None
         entryPoint = getattr(getattr(modelXbrl.modelManager, "efmFiling", None), "loadingEntryPoint", None)
@@ -401,31 +402,36 @@ def loadTimeMessageCodeGuides(modelXbrl):
     return modelXbrl.efmLoadTimeMessageCodeGuides
 
 def recodeLoadTimeErrors(modelXbrl):
-    """The codes recorded in modelXbrl.errors (which testcase results compare) for messages logged with their EFM codes
-    while the instance loaded, before the guides were known, as directMessageCode would have coded them.  Their log
-    entries keep the EFM code; such a message has no concept to tell checks apart, so a code's own row decides.  The
-    code of a check retired from EXG mode is removed when EXG leads.  A code that is a section only takes the name
-    severityReleveler kept for it when it was logged (exgNamedCode), in the order its messages were logged."""
+    """The codes recorded in modelXbrl.errors (which testcase results compare) for messages logged while the instance
+    loaded, before a testcase variation's guides were known (its parameters reach only validation), recoded from the
+    EFM code each was logged with under the validation's guides, in either direction (EFM to EXG, or EXG, the default,
+    to EFM).  Their log entries keep the code they were logged with; such a message has no concept to tell checks
+    apart, so a code's own row decides.  The code of a check retired from EXG mode is removed when EXG leads.  A
+    section-only EXG code takes the name severityReleveler kept for the message (exgNamedCode)."""
     guides = modelXbrl.efmMessageCodeGuides
-    if guides == getattr(modelXbrl, "efmLoadTimeMessageCodeGuides", parseMessageCodes(None)):
+    loadTimeCodes = getattr(modelXbrl, "efmLoadTimeCodes", None)
+    if not loadTimeCodes or guides == getattr(modelXbrl, "efmLoadTimeMessageCodeGuides", parseMessageCodes(None)):
         return
-    errors = modelXbrl.errors
-    codeNames = getattr(modelXbrl, "efmLoadTimeCodeNames", {})
+    index = modelXbrl.efmExgReferences
+
+    def codeUnderGuides(efmCode, name):
+        msgSection = directMsgSection(index, efmCode)
+        if msgSection == retiredReference:
+            return efmCode if guides[0] == "EFM" else None
+        if not msgSection:
+            return efmCode
+        return exgNamedCode(directCodeArgs(efmCode, msgSection, guides)[0], name=name)
+
     recoded = []
-    for code in errors:
-        if isinstance(code, str) and code.startswith("EFM."):
-            msgSection = directMsgSection(modelXbrl.efmExgReferences, code)
-            if msgSection == retiredReference:
-                if guides[0] != "EFM":
-                    continue
-            elif msgSection:
-                names = codeNames.get(code)
-                name = (names.pop(0) if len(names) > 1 else names[0]) if names else None
-                code = directCodeArgs(code, msgSection, guides)[0]
-                if name:
-                    code = exgNamedCode(code, name=name)
+    for code in modelXbrl.errors:
+        logged = loadTimeCodes.get(code) if isinstance(code, str) else None
+        if logged:  # the messages recorded with this code, in the order they were logged
+            efmCode, name = logged.popleft() if len(logged) > 1 else logged[0]
+            code = codeUnderGuides(efmCode, name)
+            if code is None:
+                continue
         recoded.append(code)
-    errors[:] = recoded
+    modelXbrl.errors[:] = recoded
 
 def directMessageCode(modelXbrl, messageCode, args):
     """The code of a message from a check that logs an EFM code directly (modelXbrl.error("EFM.6.05.38", ...)), by
@@ -501,6 +507,10 @@ def severityReleveler(modelXbrl, level, messageCode, args, **kwargs):
             level = "WARNING"
             if args.get("severity") == "error":
                 args["severity"] = "warning"
+        # a message logged while the instance loads, before a testcase variation's guides are known: its EFM code, from
+        # which recodeLoadTimeErrors recodes the code it is recorded with
+        loadTimeEfmCode = (messageCode if isinstance(messageCode, str) and messageCode.startswith("EFM.")
+                           and getattr(modelXbrl, "efmMessageCodeGuides", None) is None else None)
         # a check that logs an EFM code directly takes its EXG code and references as sevMessage gives table-driven ones
         messageCode = directMessageCode(modelXbrl, messageCode, args)
         if messageCode is None: # a check retired from EXG mode: Arelle does not log a message with no code
@@ -512,14 +522,11 @@ def severityReleveler(modelXbrl, level, messageCode, args, **kwargs):
             messageCode = exgNamedCode(messageCode, edgarCode, args)
             if isinstance(args.get("exgCode"), str):
                 args["exgCode"] = exgNamedCode(args["exgCode"], edgarCode, args)
-        elif (isinstance(messageCode, str) and messageCode.startswith("EFM.")
-              and getattr(modelXbrl, "efmMessageCodeGuides", None) is None):
-            # logged while the instance loads, before the guides are known: the name recodeLoadTimeErrors gives its code
-            name = edgarCodeName(namingEdgarCode(messageCode, args), args)
-            if name:
-                if not hasattr(modelXbrl, "efmLoadTimeCodeNames"):
-                    modelXbrl.efmLoadTimeCodeNames = defaultdict(list)
-                modelXbrl.efmLoadTimeCodeNames[messageCode].append(name)
+        if loadTimeEfmCode:
+            name = edgarCodeName(namingEdgarCode(loadTimeEfmCode, args), args)
+            if not hasattr(modelXbrl, "efmLoadTimeCodes"):
+                modelXbrl.efmLoadTimeCodes = defaultdict(deque)
+            modelXbrl.efmLoadTimeCodes[messageCode].append((loadTimeEfmCode, name or None))
         # add message number
         messageCode, msgNum = messageNumericId(modelXbrl, level, messageCode, args)
         # messageNumericId rewrites fee-tagging codes (EFM.ft.dbtVal4 -> EFM.FT.2.3.1.dbtVal4); an efmCode argument
@@ -802,14 +809,15 @@ def testcaseVariationValidated(testcaseModelXbrl, instanceModelXbrl, errors=None
     if (hasattr(modelManager, "efmFiling") and
         instanceModelXbrl.modelDocument.type in (Type.INSTANCE, Type.INLINEXBRL, Type.INLINEXBRLDOCUMENTSET)):
         efmFiling = modelManager.efmFiling
+        filingErrors = efmFiling.errors # keep reference, efmFiling is cleared by filingEnd
         if isinstance(errors, list):
-            del efmFiling.errors[:]
+            del filingErrors[:]
         # validate report types
         filingValidate(efmFiling.cntlr, efmFiling.options, efmFiling.filesource, efmFiling.entrypointfiles, efmFiling.sourceZipStream, efmFiling.responseZipStream)        # validate each report
-        if isinstance(errors, list):
-            errors.extend(efmFiling.errors)
-        # simulate filingEnd
+        # simulate filingEnd (before collecting errors so rendering exceptions are included in testcase results)
         filingEnd(modelManager.cntlr, efmFiling.options, efmFiling.filesource, [])
+        if isinstance(errors, list):
+            errors.extend(filingErrors)
         # flush logfile (assumed to be buffered, empty the buffer for next filing)
         testcaseModelXbrl.modelManager.cntlr.logHandler.flush()
         xuleClose(modelManager.cntlr)

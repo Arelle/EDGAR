@@ -1621,6 +1621,8 @@ class EdgarRenderer(Cntlr.Cntlr):
                 self.logWarn(_("The rendering engine was unable to {} due to an internal error.  This is not considered an error in the filing.").format(action))
                 self.logDebug(_("Exception in filing end processing, traceback: {}").format(traceback.format_exception(*sys.exc_info())))
                 self.success = False  # force postprocessingFailure
+                if self.isRunningUnderTestcase() and isinstance(getattr(filing, "errors", None), list):
+                    filing.errors.append("exception:" + type(ex).__name__)  # allow testcase variations to assert rendering exceptions
 
         cntlr.editedIxDocs.clear()  # deref modelXbrls even if unsuccessful
         cntlr.redlineIxDocs.clear()

@@ -39,18 +39,19 @@ Starting with release 26.4, the SEC issues EDGAR XBRL Guide (EXG) codes for warn
 
 The code Arelle records for the message (for example, in conformance suite results) joins the name with a period: `EXG.3.01.02.EntityIdentifierValue`.
 
-The plugin still uses EFM codes unless the `messageCodes` parameter is set. To get EXG codes, set it in any of these ways:
+The plugin uses EXG codes by default. To get the legacy EFM codes, set the `messageCodes` parameter to `EFM` in any of these ways:
 
-- **Command line:** `--parameters "messageCodes=EXG"`
-- **ELOparams:** add `"messageCodes": "EXG"` to the ELOparams JSON object. On the command line, use a parameter separator other than the comma, because the JSON contains commas:
-  `--parameterSeparator "|" --parameters 'ELOparams={"submissionType": "10-K", "messageCodes": "EXG"}'`
-- **JSON entry point** (`--file`): add `"messageCodes": ["EXG"]` to the entry point object, next to `attachmentDocumentType`.
-- **Arelle GUI:** Tools > Formula > Parameters, add a parameter named `messageCodes` with the value `EXG`.
+- **Command line:** `--parameters "messageCodes=EFM"`
+- **ELOparams:** add `"messageCodes": "EFM"` to the ELOparams JSON object. On the command line, use a parameter separator other than the comma, because the JSON contains commas:
+  `--parameterSeparator "|" --parameters 'ELOparams={"submissionType": "10-K", "messageCodes": "EFM"}'`
+- **JSON entry point** (`--file`): add `"messageCodes": ["EFM"]` to the entry point object, next to `attachmentDocumentType`.
+- **Arelle GUI:** Tools > Formula > Parameters, add a parameter named `messageCodes` with the value `EFM`.
 
-`messageCodes` takes guides in priority order. `EXG EFM` (a JSON list `["EXG", "EFM"]`, or a blank-separated string) codes messages by EXG and also gives each message `exgCode` and `efmCode` arguments, which is useful for comparing EXG-coded and EFM-coded runs. `EFM`, or no parameter, keeps the legacy codes.
+`messageCodes` takes guides in priority order. `EXG EFM` (a JSON list `["EXG", "EFM"]`, or a blank-separated string) codes messages by EXG and also gives each message `exgCode` and `efmCode` arguments, which is useful for comparing EXG-coded and EFM-coded runs. `EXG`, or no parameter, gives EXG codes.
 
-Things to know when switching to EXG codes:
+Things to know about EXG codes:
 
 - A check that has no reference in the guide keeps its EFM code, and Arelle's own XBRL and XML Schema codes (for example `xmlSchema:valueError`) are unchanged.
+- A few EFM checks are retired from EXG mode and are not reported when EXG leads `messageCodes`.
 - Code filters written for EFM codes (a disclosure system's `logCodeFilter`, `--logCodeFilter`) keep working: a message coded by EXG is filtered by its EFM code.
-- The conformance suite has EXG versions of its testcases, organized by guide section, under `conf/EXG` (`EXG-testcases.xml`).
+- The conformance suite's EXG testcases, organized by guide section, are under `conf/EXG` (`EXG-testcases.xml`). The legacy EFM testcases set `"messageCodes": "EFM"` in their ELOparams, so they keep testing the EFM codes.

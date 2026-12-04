@@ -1,4 +1,5 @@
 # EDGAR R File Viewer (Unified Rendering System)
+
 A unified, cross‑environment rendering engine for EDGAR R‑files, providing
 the same user‑facing output across:
 
@@ -15,16 +16,15 @@ parity—using one shared codebase.
 
 The R File Viewer (RFV) is delivered as two build artifacts:
 
-1. **Neptune Router Bundle**  
-   `dist/r-file-viewer.bundle.js`  
-   - Imported and mounted inside Neptune’s existing Express application  
-   - Provides the `/cgi-bin/viewer` CGI‑replacement for filings  
-   - Uses Neptune’s DB access (`runQuery`) when provided
+1. **Neptune Router Bundle**`dist/r-file-viewer.bundle.js`
 
-2. **Transform Bundle**  
-   `dist/r-file-viewer.transform.iife.js`  
-   - Runs inside **Arelle** via **PythonMonkey**  
-   - Contains no Node, filesystem, or DB dependencies  
+   - Imported and mounted inside Neptune’s existing Express application
+   - Provides the `/cgi-bin/viewer` CGI‑replacement for filings
+   - Uses Neptune’s DB access (`runQuery`) when provided
+2. **Transform Bundle**`dist/r-file-viewer.transform.iife.js`
+
+   - Runs inside **Arelle** via **PythonMonkey**
+   - Contains no Node, filesystem, or DB dependencies
    - Used for GUI render mode and SECWS transform pipelines
 
 This unified architecture preserves parity between DMZ operations, Arelle, and
@@ -61,10 +61,12 @@ while preserving dev‑friendly behavior for local development.
 RFV dynamically selects the appropriate DB adapter:
 
 ### When Neptune provides `runQuery(sql, values)`
+
 RFV:
-- Uses Neptune’s DB connection pool  
-- Performs **no** mysql2 setup  
-- Has no DB lifecycle to manage  
+
+- Uses Neptune’s DB connection pool
+- Performs **no** mysql2 setup
+- Has no DB lifecycle to manage
 - Uses the adapter:
 
 ```js
@@ -72,6 +74,7 @@ RFV:
 ```
 
 ### When Neptune does *not* provide `runQuery`
+
 RFV:
 
 1. Uses `DB_STUB_FILE` if supplied (test scenarios)
@@ -84,7 +87,7 @@ This behavior is located inside `src/db.js` and ensures consistent results in bo
 # 4. File & Module Structure
 
 The R File Viewer source tree is organized around two execution environments:
-(1) **Neptune/DMZ server mode** and  
+(1) **Neptune/DMZ server mode** and
 (2) **Arelle/PythonMonkey transform mode**.
 
 Below is the up‑to‑date structure reflecting the current Neptune router design,
@@ -134,29 +137,30 @@ src/
 ### Notes on the Layout
 
 - **rfvp-router.js**
+
   - This is the official entry point for Neptune.
   - Creates and returns an Express `Router()` without starting any server.
   - Handles CGI-style routes, asset paths, DB integration, and HTML assembly.
-
 - **server-dev.js**
+
   - Convenience script for local/VS Code debugging.  Used on dev1 for testing.
   - Starts Express on a local port (e.g., 8083) and mounts `rfvp-router`.
   - Mirrors Neptune behavior but retains live reload and full console logging.
-
 - **transform.js**
+
   - Used by Arelle (PythonMonkey) only.
   - Contains no DB or filesystem coupling.
-
 - **transform-page.js / transform-menu.js**
+
   - Shared between DMZ and Arelle.
   - These modules implement page scaffolding, accessibility model, the menu,
     and Shadow DOM rendering logic.
-
 - **db.js**
+
   - Adapts to Neptune’s `runQuery()`.
   - Falls back to stub or mysql2 pool only in dev mode.
-
 - **public/include**
+
   - Pinned assets loaded identically in both Arelle transform mode and DMZ
     (with SECWS differences handled at runtime).
 
@@ -165,24 +169,27 @@ src/
 # 5. Build Outputs
 
 ### Server / Neptune
+
 ```
 dist/r-file-viewer.bundle.js   (ESM Router)
 ```
+
 This file is invoked on the Neptune configuration when the index.js imports express/rfv/r-file-viewer.bundle.js.
 
 On Neptune it is recommended that the EDGAR git repo is checked out and view/rfileviewer/dist/r-file-viewer.bundle.js
 is sym-linked to express/rfv/r-file-viewer.bundle.js.  In this way rebuilds of express/rfv/r-file-viewer.bundle.js
 which are checked into git become available to Neptune's express server when pulled.
 
-
 ### Arelle Transform Mode
+
 ```
 dist/r-file-viewer.transform.iife.js   (IIFE, Node-free)
 ```
+
 This file is relatively-referenced from the EDGAR plugin render/RFileViewer.py which is called
 from render/__init__.py to transform FilingSummary.xml into FilingSummary.html when invoked
 by command line with parameter --summaryXSLT specifying RFileViewer or RFileViewerSECWS or absent,
-and when invoked by GUI operation with the same formula Parameters.  (It is not used when 
+and when invoked by GUI operation with the same formula Parameters.  (It is not used when
 --summaryXSLT specifies a .xslt suffixed real file).
 
 ### Commands
@@ -208,7 +215,7 @@ render/__init__ via render/RFileViewer.py.
 
 Install on Neptune as noted above under "Server / Neptune".
 
-Use one of the below rfv-*.sh scripts to start, ping, restart or stop the Express server if needed.  
+Use one of the below rfv-*.sh scripts to start, ping, restart or stop the Express server if needed.
 (The bare cmd line to start express is "node index.js".)
 
 #### Dev1
@@ -216,20 +223,22 @@ Use one of the below rfv-*.sh scripts to start, ping, restart or stop the Expres
 Install on dev1 under the r-file-viewer directory by WinScp to upload src and dist files as needed.
 
 Dev1 always starts Express by node src/server-dev.js, where one of these options can be uncommented:
- * import buildRfvRouter from sibling source file to run from source
- * import buildRfvRouter from ../dist/r-file-viewer.bundle.js to run from bundle
+
+* import buildRfvRouter from sibling source file to run from source
+* import buildRfvRouter from ../dist/r-file-viewer.bundle.js to run from bundle
 
 Use one of the below rfv-*.sh scripts to start, ping, restart or stop the Express server if needed.
 (The bare cmd line to start express is "node src/server-dev.js".)
 
 #### Neptune and Dev1 shell scripts
 
- * rfv-start.js - starts Express from scratch
- * rfv-restart.js - if running terminates Express and then starts it
- * rfv-stop.js - terminates Express
- * rfv-ping.js - verifies whether the Express process started by -start or -restart is still running.
+* rfv-start.js - starts Express from scratch
+* rfv-restart.js - if running terminates Express and then starts it
+* rfv-stop.js - terminates Express
+* rfv-ping.js - verifies whether the Express process started by -start or -restart is still running.
 
 ### package.json
+
 ```json
 {
   "scripts": {
@@ -282,12 +291,12 @@ This produces SEC-style HTML identical to the DMZ output.
 
 ### Environment Variables
 
-- **SERVER_ROOT** — base directory for `/include`  
-- **SERVER_API** — path to CGI-compatible endpoints  
-- **DB_STUB_FILE** — path to stub DB JSON  
-- **DB_HOST / DB_PORT / DB_NAME / DB_USER / DB_PASS**  
-- **BLOCK_LOGS** — suppresses log entries in FilingSummary  
-- **DEV_ENV_MODE** — dev flags for debugging  
+- **SERVER_ROOT** — base directory for `/include`
+- **SERVER_API** — path to CGI-compatible endpoints
+- **DB_STUB_FILE** — path to stub DB JSON
+- **DB_HOST / DB_PORT / DB_NAME / DB_USER / DB_PASS**
+- **BLOCK_LOGS** — suppresses log entries in FilingSummary
+- **DEV_ENV_MODE** — dev flags for debugging
 - **DEBUG_LOG_FILE** — file or `"console.log"`
 
 ### Mounting the Router
@@ -365,15 +374,13 @@ Benefits:
 - Built from FilingSummary.xml
 - Categorization uses IXViewer-compatible rules
 - Categories and report items are accessible `<button>` widgets
-- **Initial Selection**:  
-  The first report position is automatically marked using:
+- **Initial Selection**:The first report position is automatically marked using:
 
   ```javascript
   element.classList.add("is-selected");
   ```
 
   This ensures consistent highlight behavior across DMZ, Arelle, and local dev.
-
 - `aria-current="page"` applied when loading a report
 - Report selection scrolls back to the Company Info anchor
 
@@ -391,41 +398,46 @@ Benefits:
 
 ## 12.1 Focus, Hover, and Selection States (WCAG 2.2‑aligned)
 
-The accordion menu and report list use three distinct and intentionally separate visual states.  
-These states follow WCAG 2.4.7 (Focus Visible), WCAG 2.4.11 (Focus Appearance Minimum),  
+The accordion menu and report list use three distinct and intentionally separate visual states.
+These states follow WCAG 2.4.7 (Focus Visible), WCAG 2.4.11 (Focus Appearance Minimum),
 and ARIA Authoring Practices for accordions and menus.
 
-### 1. **Focus (keyboard users only)**  
-- Implemented using `:focus-visible`.  
-- Displays a 3px blue outline (`#005A9C`) with a 2px offset.  
-- Only appears during **keyboard** navigation, not mouse clicks.  
-- When a report is activated, focus intentionally moves to the main content region  
+### 1. **Focus (keyboard users only)**
+
+- Implemented using `:focus-visible`.
+- Displays a 3px blue outline (`#005A9C`) with a 2px offset.
+- Only appears during **keyboard** navigation, not mouse clicks.
+- When a report is activated, focus intentionally moves to the main content region
   to support screen‑reader workflows and prevent redundant navigation.
 
-### 2. **Selection (current report)**  
-- Marked using `aria-current="page"` and `.is-selected`.  
-- Shows a persistent left border highlight.  
-- Uses a background fill suitable for light or dark menu items.  
-- Uses increased font weight for a non‑color cue.  
+### 2. **Selection (current report)**
+
+- Marked using `aria-current="page"` and `.is-selected`.
+- Shows a persistent left border highlight.
+- Uses a background fill suitable for light or dark menu items.
+- Uses increased font weight for a non‑color cue.
 - Does *not* display a focus ring unless the user explicitly tabs back to it.
 
-### 3. **Hover (pointer users)**  
-- Uses background‑color and text‑decoration changes.  
-- Dark‑background items (IX Viewer, All Reports, Rendering Log) use  
+### 3. **Hover (pointer users)**
+
+- Uses background‑color and text‑decoration changes.
+- Dark‑background items (IX Viewer, All Reports, Rendering Log) use
   a separate high‑contrast hover color to maintain WCAG 1.4.11 compliance.
 
-### 4. **Accordion Toggles**  
-- Expanding or collapsing a section via keyboard keeps focus on the toggle button,  
-  which is the ARIA‑recommended pattern.  
-- Expanding via mouse does not show a focus ring because `:focus-visible` suppresses  
+### 4. **Accordion Toggles**
+
+- Expanding or collapsing a section via keyboard keeps focus on the toggle button,which is the ARIA‑recommended pattern.
+- Expanding via mouse does not show a focus ring because `:focus-visible` suppresses
   keyboard‑only indicators for pointer interactions.
 
-### 5. **Intended Behavioral Summary**  
-- **Tab** → shows focus ring on menu items.  
-- **Enter / Space** on a category toggle → focus remains on the toggle.  
-- **Enter** on a report → selection updates, focus moves to main content.  
-- **Mouse click** → does not create a focus ring (correct per `:focus-visible`).  
+### 5. **Intended Behavioral Summary**
+
+- **Tab** → shows focus ring on menu items.
+- **Enter / Space** on a category toggle → focus remains on the toggle.
+- **Enter** on a report → selection updates, focus moves to main content.
+- **Mouse click** → does not create a focus ring (correct per `:focus-visible`).
 - Selection visuals persist independently of focus state.
+
 ---
 
 # 13. FOUC Prevention & Ready-State Logic
@@ -440,12 +452,14 @@ and ARIA Authoring Practices for accordions and menus.
 # 14. Execution Modes Summary
 
 ### Arelle Transform Mode
+
 - Input: FilingSummary dict/etree
 - Output: Self-contained SEC-style HTML
 - No DB or filesystem access
 - No XSLT (transform performed before viewer renders)
 
 ### Neptune Server Mode
+
 - Input: FilingSummary.xml + Filing directory
 - XSLT for `.xml` reports performed server-side
 - DB metadata retrieval via Neptune `runQuery`
@@ -481,30 +495,30 @@ Both modes use the same menu, scaffold, Shadow DOM, and accessibility logic.
 
 *(Identical behavior in Arelle and Neptune)*
 
-- **Tab** → reveals skip link  
-- **Enter** on skip link → moves to Company Info  
-- **Tab** → enters accordion menu  
-- **Enter/Space** → expand/collapse categories  
-- **Enter** → load report  
-- **Shift+Tab** → return to menu  
-- **Alt+M / Alt+Left** → jump to menu (optional)  
-- **Alt+C / Alt+Right** → jump to content  
+- **Tab** → reveals skip link
+- **Enter** on skip link → moves to Company Info
+- **Tab** → enters accordion menu
+- **Enter/Space** → expand/collapse categories
+- **Enter** → load report
+- **Shift+Tab** → return to menu
+- **Alt+M / Alt+Left** → jump to menu (optional)
+- **Alt+C / Alt+Right** → jump to content
 - **Esc** → close popups
 
 ---
 
 # 18. FAQ
 
-**Q: Does RFV start its own server?**  
+**Q: Does RFV start its own server?**
 No. It provides only a router. Neptune owns the actual Express instance.
 
-**Q: Can RFV run without a DB?**  
+**Q: Can RFV run without a DB?**
 Yes. In Arelle mode or when `DB_STUB_FILE` is set.
 
-**Q: Where is XSLT executed?**  
+**Q: Where is XSLT executed?**
 Only server-side (Node/libxslt) before sending HTML to the client.
 
-**Q: Does RFV load external CSS from filings?**  
+**Q: Does RFV load external CSS from filings?**
 Yes, but only for report content, and only inside a Shadow DOM.
 
 ---

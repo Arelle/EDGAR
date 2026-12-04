@@ -9,7 +9,7 @@ An entry may carry an EDGAR Filer Manual section ("efm": "6.5.20"), another guid
 "EXG:3.1.5", for the EDGAR XBRL Guide), or both.  Every reference the entry has becomes a message argument
 (efmSection, exgSection), so converting a validation to EXG adds the EXG reference rather than replacing the
 EFM one.  Which reference forms the message code, and with it the edgarCode and the numeric ID, is decided for all entries
-alike by the messageCodes parameter, the guides in priority order (parseMessageCodes), default "EFM": with
+alike by the messageCodes parameter, the guides in priority order (parseMessageCodes), default "EXG": with
 "EFM", an entry with an EFM reference keeps the code it has always had, and only an entry with no EFM reference
 takes its code from the other guide; with "EXG", every entry with an EXG reference takes its EXG code, without
 editing entries.  An entry with an EFM reference and no msgSection of its own takes the EXG reference that
@@ -26,7 +26,7 @@ of the code, and rewrites the code and adds the arguments (directCodeArgs).
 """
 import regex as re
 
-messageCodeLeadingGuide = "EFM" # the guide whose reference forms the message code when messageCodes is not given
+messageCodeLeadingGuide = "EXG" # the guide whose reference forms the message code when messageCodes is not given (EFM before release 26.4)
 
 # the part of a message key before its code suffix, e.g. "dq-{efmSection}" in "dq-{efmSection}-{tag}-Value"
 messageKeySectionPattern = re.compile(r"(.*[{]efmSection[}]|[a-z]{2}-[0-9]{4}|dq-)(.*)")
