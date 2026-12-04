@@ -73,7 +73,6 @@ import { getFilerData } from './db.js';
 import { renderAccordionMenu } from './transform-menu.js';
 import { transformXmlToHtml } from './transform-xml-to-html.js';
 import { renderPage, toRootRelative } from './transform-page.js';
-import { secureField } from '../../viewer-common-src/sanitize.js';
 import fs from 'fs/promises';
 import path from 'node:path';
 
@@ -85,6 +84,7 @@ export function buildRfvRouter({
     log_debug = () => {},
     runQuery = null,
     awsConfig = null,
+    getObjectText = null,
 }) {
 
     if (!express || typeof express.Router !== 'function' || typeof express.static !== 'function') {
@@ -102,11 +102,28 @@ export function buildRfvRouter({
         try {
             log_debug(`RFV API query params ${JSON.stringify(req.query)}`);
 
-            let accessionNumberDashed =
-                secureField(String(req.query.accession_number ?? ''));
+            const rawCik = req.query.cik;
+            const rawAccessionNumber = req.query.accession_number;
+            if (typeof rawCik !== 'string' || !/^\d{1,10}$/.test(rawCik) ||
+                typeof rawAccessionNumber !== 'string' ||
+                !/^(?:\d{18}|\d{10}-\d{2}-\d{6})$/.test(rawAccessionNumber)) {
+                const errorPageHtml = renderPage({
+                    accessionNumber: '',
+                    fsParsed: { rfvMenu: [], log: [] },
+                    mode: 'server',
+                    menuHtml: '',
+                    filer_data: [],
+                    log_debug,
+                    errors: ['Invalid CIK or accession number'],
+                    noindex: true
+                });
+                return res.status(400).type('text/html').send(errorPageHtml);
+            }
 
-            // normalize 20-digit accession → dashed format
-            if (accessionNumberDashed && !accessionNumberDashed.includes('-')) {
+            let accessionNumberDashed = rawAccessionNumber;
+
+            // normalize 18-digit accession to dashed format
+            if (!accessionNumberDashed.includes('-')) {
                 accessionNumberDashed =
                     `${accessionNumberDashed.slice(0,10)}-` +
                     `${accessionNumberDashed.slice(10,12)}-` +
@@ -114,7 +131,7 @@ export function buildRfvRouter({
             }
 
             const accessionNumber = accessionNumberDashed.replace(/-/g, '');
-            const cik = secureField(String(req.query.cik ?? '')).replace(/^0+/, '');
+            const cik = rawCik.replace(/^0+/, '');
 
             // Determine S3 vs local path
             const envMode = Number(process.env.DEV_ENV_MODE ?? '0');
@@ -129,7 +146,25 @@ export function buildRfvRouter({
 
             // Load + parse filing summary
             log_debug(`RFV Filing Summary path ${filingSummaryPath}`);
-            const parsedFilingSummary = await parseFilingSummary(filingSummaryPath, log_debug);
+
+            const isS3 = aliasPath.startsWith('https://s3.amazonaws.com/');
+            const s3Bucket = awsConfig?.buckets?.['archives.sec.gov'] ?? 'archives.sec.gov';
+            // Read a filing file via the host-provided S3 reader, else over HTTP
+            const readFilingFile = async (name) => {
+                if (isS3 && getObjectText)
+                    return getObjectText(s3Bucket, `edgar/data/${cik}/${accessionNumber}/${name}`);
+                const resp = await fetch(`${aliasPath}/${name}`);
+                if (!resp.ok) throw new Error(`HTTP ${resp.status} fetching ${aliasPath}/${name}`);
+                return resp.text();
+            };
+
+            let parsedFilingSummary;
+            try {
+                parsedFilingSummary = await parseFilingSummary(await readFilingFile('FilingSummary.xml'), log_debug);
+            } catch (e) {
+                console.error(`RFV could not read ${filingSummaryPath}`, e);
+                parsedFilingSummary = {};
+            }
             log_debug(`RFV Filing Summary parsed successfully`);
             const fsParsed = mapReports(parsedFilingSummary, log_debug);
 
@@ -163,8 +198,12 @@ export function buildRfvRouter({
                     const xsltFullPath = `${includeDir}/InstanceReport.xslt`;
 
                     try {
+                        let xmlContent = null;
+                        if (isS3)
+                            xmlContent = await readFilingFile(fileName);
                         const htmlString = await transformXmlToHtml({
                             xmlFullPath,
+                            xmlContent,
                             baseDir,
                             xsltFullPath
                         });

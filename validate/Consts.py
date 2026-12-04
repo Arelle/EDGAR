@@ -466,8 +466,12 @@ linkbaseValidations = {
         elrDefInNs = re.compile("."), # skip this test
         elrDefExNs = re.compile("."), # skip this test
         elrDefRoleSrc = (
-            (re.compile(r".*sec\.gov/17ad27/role/.*Only$"),
-                re.compile(r"sro:Cmsp(SvcTyp|UsrTyp|AsstCls|SubmHdrs)Domain$")),
+            (re.compile(r".*sec\.gov/17ad27/role/(?!SubmittedHoursOnly$|AffirmedHoursOnly$).*Only$"),
+                re.compile(r"sro:Cmsp(SvcTyp|UsrTyp|AsstCls)Domain$")),
+            (re.compile(r".*sec\.gov/17ad27/role/SubmittedHoursOnly$"),
+                re.compile(r"sro:CmspSubmHrsDomain$")),
+            (re.compile(r".*sec\.gov/17ad27/role/AffirmedHoursOnly$"),
+                re.compile(r"sro:ClrAgncyAffrmHoursDomain$")),
             (re.compile(r".*sec\.gov/17ad27/role/ProgressTable$"),
                 re.compile(r".")), # match any QName
             (re.compile(r".*sec\.gov/17ad27/role/(?!(.*Only|ProgressTable))."),

@@ -2223,9 +2223,6 @@ async function parseFilingSummary(xmlInput, log_debug) {
 }
 
 // ../viewer-common-src/sanitize.js
-function secureField(input) {
-  return String(input).replace(/[^A-Za-z0-9,./?:#@\-_=+\s'"()$%]/g, "");
-}
 function escapeHtml(str) {
   const s = String(str);
   const map = {
@@ -2725,8 +2722,8 @@ function renderAccordionMenu({
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 var execFileAsync = promisify(execFile);
-async function transformXmlToHtml({ xmlFullPath, baseDir, xsltFullPath }) {
-  const { stdout } = await execFileAsync("xsltproc", [
+async function transformXmlToHtml({ xmlFullPath, xmlContent = null, baseDir, xsltFullPath }) {
+  const args = [
     "--stringparam",
     "source",
     baseDir.endsWith("/") ? baseDir : baseDir + "/",
@@ -2734,9 +2731,19 @@ async function transformXmlToHtml({ xmlFullPath, baseDir, xsltFullPath }) {
     "asPage",
     "true",
     xsltFullPath,
-    xmlFullPath
-  ]);
-  return stdout;
+    xmlContent !== null ? "-" : xmlFullPath
+  ];
+  return new Promise((resolve, reject) => {
+    const child = execFile("xsltproc", args, (err, stdout, stderr) => {
+      if (err) {
+        err.stderr = stderr;
+        return reject(err);
+      }
+      resolve(stdout);
+    });
+    if (xmlContent !== null)
+      child.stdin.end(xmlContent);
+  });
 }
 
 // src/const.js
@@ -3210,7 +3217,8 @@ function renderPage({
   log_debug = null,
   secws = false,
   // use SECWS DisplayDocument.do query
-  errors = []
+  errors = [],
+  noindex = false
 }) {
   if (!title) {
     title = "View Filing Data";
@@ -3232,6 +3240,8 @@ function renderPage({
     <title>${escapeHtml(title)}</title>
     <script type="text/javascript" src="${jQuery}"></script>
   `;
+  if (noindex)
+    head += `<meta name="robots" content="noindex" />`;
   const stylesheets = mode === "server" ? [
     ["/include/interactive2.css", "text/css", null],
     ["/edgar/search/global/css/bootstrap/bootstrap.min.css", "text/css", null]
@@ -3723,11 +3733,11 @@ function renderPage({
       </table>
     </div>
   `;
-  } else {
+  } else if (mode !== "server" || aliasPath) {
     table += `
       <div style="margin-top: 15px; margin: 15px 20px 10px 20px; color: red; text-align: center;">
         No rendered XBRL documents were found at
-        <a href="${aliasDir}">${aliasDir}</a> for this filing.
+        <a href="${escapeHtml(aliasDir)}">${escapeHtml(aliasDir)}</a> for this filing.
       </div>
     `;
   }
@@ -3880,7 +3890,7 @@ function renderPage({
             .inco { background-color: peachpuff; }
             .warn { background-color: lemonchiffon; }
 
-            table.report { width: auto; max-width: 100%; border-collapse: collapse; }`;
+            table.report { width: auto; max-width: 100%; border-collapse: separate; }`;
     if (mode === "transform")
       bootstrap += `
         h2 { font-family: sans-serif; }`;
@@ -3990,7 +4000,7 @@ function renderPage({
         safety.textContent = \`
           :host { display:block; width:auto; max-width:100%; }
           #rfv-shadow-host { display:block; width:auto; max-width:100%; overflow:visible; }
-          table.report { width:auto; max-width:100%; border-collapse: collapse; }
+          table.report { width:auto; max-width:100%; border-collapse: separate; }
           img { max-width:100%; height:auto; }
 
           /* Unbeatable forced ring (wins against report CSS with !important resets) */
@@ -4115,7 +4125,7 @@ function renderPage({
           safety.textContent = \`
             :host { display:block; width:auto; max-width:100%; }
             #rfv-shadow-host { display:block; width:auto; max-width:100%; overflow:visible; }
-            table.report { width:auto; max-width:100%; border-collapse: collapse; }
+            table.report { width:auto; max-width:100%; border-collapse: separate; }
             img { max-width:100%; height:auto; }
 
             /* Unbeatable forced ring (wins against report CSS with !important resets) */
@@ -4948,7 +4958,7 @@ function renderPage({
       }`;
   } else {
     bootstrap += `
-      var url_filing_dir = (('${aliasDir}') ? '${aliasDir}' : (location.pathname.replace(/\\/[^/]*$/, '/') || '/'))
+      var url_filing_dir = (window.SEC_ALIAS_DIR || (location.pathname.replace(/\\/[^/]*$/, '/') || '/'))
             .replace(/\\/$/,'');  // remove any trailing '/' for ix_viewer_url
       function ix_viewer_url(report_file) {
         // provide URL to initiate inline XBRL viewer for report_file
@@ -5113,7 +5123,8 @@ function buildRfvRouter({
   log_debug = () => {
   },
   runQuery = null,
-  awsConfig = null
+  awsConfig = null,
+  getObjectText = null
 }) {
   if (!express || typeof express.Router !== "function" || typeof express.static !== "function") {
     throw new Error('buildRfvRouter: "express" must be the Express module (import express from "express"), NOT an app instance.');
@@ -5126,19 +5137,50 @@ function buildRfvRouter({
   router.get(apiPath, async (req, res) => {
     try {
       log_debug(`RFV API query params ${JSON.stringify(req.query)}`);
-      let accessionNumberDashed = secureField(String(req.query.accession_number ?? ""));
-      if (accessionNumberDashed && !accessionNumberDashed.includes("-")) {
+      const rawCik = req.query.cik;
+      const rawAccessionNumber = req.query.accession_number;
+      if (typeof rawCik !== "string" || !/^\d{1,10}$/.test(rawCik) || typeof rawAccessionNumber !== "string" || !/^(?:\d{18}|\d{10}-\d{2}-\d{6})$/.test(rawAccessionNumber)) {
+        const errorPageHtml = renderPage({
+          accessionNumber: "",
+          fsParsed: { rfvMenu: [], log: [] },
+          mode: "server",
+          menuHtml: "",
+          filer_data: [],
+          log_debug,
+          errors: ["Invalid CIK or accession number"],
+          noindex: true
+        });
+        return res.status(400).type("text/html").send(errorPageHtml);
+      }
+      let accessionNumberDashed = rawAccessionNumber;
+      if (!accessionNumberDashed.includes("-")) {
         accessionNumberDashed = `${accessionNumberDashed.slice(0, 10)}-${accessionNumberDashed.slice(10, 12)}-${accessionNumberDashed.slice(12)}`;
       }
       const accessionNumber = accessionNumberDashed.replace(/-/g, "");
-      const cik = secureField(String(req.query.cik ?? "")).replace(/^0+/, "");
+      const cik = rawCik.replace(/^0+/, "");
       const envMode = Number(process.env.DEV_ENV_MODE ?? "0");
       const FILING_DATA_PATH = envMode === 0 ? `https://s3.amazonaws.com/${awsConfig?.buckets?.["archives.sec.gov"] ?? "archives.sec.gov"}/edgar/data` : `${req.protocol}://${req.get("host")}/Archives/edgar/data`;
       const aliasPath = `${FILING_DATA_PATH}/${cik}/${accessionNumber}`;
       const baseDir = toRootRelative(aliasPath);
       const filingSummaryPath = `${aliasPath}/FilingSummary.xml`;
       log_debug(`RFV Filing Summary path ${filingSummaryPath}`);
-      const parsedFilingSummary = await parseFilingSummary(filingSummaryPath, log_debug);
+      const isS3 = aliasPath.startsWith("https://s3.amazonaws.com/");
+      const s3Bucket = awsConfig?.buckets?.["archives.sec.gov"] ?? "archives.sec.gov";
+      const readFilingFile = async (name) => {
+        if (isS3 && getObjectText)
+          return getObjectText(s3Bucket, `edgar/data/${cik}/${accessionNumber}/${name}`);
+        const resp = await fetch(`${aliasPath}/${name}`);
+        if (!resp.ok)
+          throw new Error(`HTTP ${resp.status} fetching ${aliasPath}/${name}`);
+        return resp.text();
+      };
+      let parsedFilingSummary;
+      try {
+        parsedFilingSummary = await parseFilingSummary(await readFilingFile("FilingSummary.xml"), log_debug);
+      } catch (e) {
+        console.error(`RFV could not read ${filingSummaryPath}`, e);
+        parsedFilingSummary = {};
+      }
       log_debug(`RFV Filing Summary parsed successfully`);
       const fsParsed = mapReports(parsedFilingSummary, log_debug);
       if (Array.isArray(fsParsed.log) && fsParsed.log.length > 0)
@@ -5156,8 +5198,12 @@ function buildRfvRouter({
           const xmlFullPath = `${serverRoot}${baseDir}/${fileName}`;
           const xsltFullPath = `${includeDir}/InstanceReport.xslt`;
           try {
+            let xmlContent = null;
+            if (isS3)
+              xmlContent = await readFilingFile(fileName);
             const htmlString = await transformXmlToHtml({
               xmlFullPath,
+              xmlContent,
               baseDir,
               xsltFullPath
             });
